@@ -15,6 +15,15 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 APP="$(Scripts/bundle.sh release --universal)"
 lipo -archs "$APP/Contents/MacOS/NoSleep" | grep -q x86_64 || { echo "not universal" >&2; exit 1; }
 
+# Installed copies hold their Screen Recording grant against this certificate.
+# A release signed any other way, ad hoc or with a new key, would drop it for
+# every user, so it doesn't leave this machine.
+CERT_ROOT="cb1215b8058b8d6e123648d95ef58bbc6a470c5c"
+codesign -dr - "$APP" 2>&1 | grep -q "certificate root = H\"$CERT_ROOT\"" || {
+	echo "not signed with the NoSleep Signing certificate ($CERT_ROOT); see docs/DISTRIBUTION.md" >&2
+	exit 1
+}
+
 # The DMG holds the app and an Applications shortcut to drag it onto.
 # It keeps one name across versions, so .../releases/latest/download/NoSleep.dmg
 # always works for install.sh.

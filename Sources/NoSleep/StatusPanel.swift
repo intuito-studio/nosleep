@@ -17,19 +17,26 @@ final class StatusPanel: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let panel = Panel()
     private let settings: SettingsWindow
+    private let presence = PanelPresence()
     private var outsideClicks: Any?
     /// Where the panel's top edge sits, kept while its content grows or shrinks.
     private var top: CGFloat = 0
+    /// Open from the click until the close starts. `panel.isVisible` stays
+    /// true through the fade-out, so it can't answer the toggle.
+    private var isOpen = false
+    /// Bumped by every open and close, so a fade-out that finishes after the
+    /// panel was opened again doesn't order it out.
+    private var transition = 0
 
     init(controller: Controller, mascots: MascotStore, updater: Updater, lidEffect: LidEffect) {
         self.controller = controller
         self.mascots = mascots
         settings = SettingsWindow(controller: controller, mascots: mascots, lidEffect: lidEffect, updater: updater)
         super.init()
-        panel.show(PanelView(controller: controller, mascot: { mascots.selected }, updater: updater) { [weak self] in
+        panel.show(PresentedPanel(presence: presence, content: PanelView(controller: controller, mascot: { mascots.selected }, updater: updater) { [weak self] in
             self?.close()
             self?.settings.show()
-        })
+        }))
         panel.onCancel = { [weak self] in self?.close() }
         item.button?.target = self
         item.button?.action = #selector(toggle)
@@ -41,7 +48,7 @@ final class StatusPanel: NSObject {
     }
 
     @objc func toggle() {
-        panel.isVisible ? close() : open()
+        isOpen ? close() : open()
     }
 
     func open() {
@@ -51,9 +58,28 @@ final class StatusPanel: NSObject {
         let screen = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
         let x = min(max(anchor.midX - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
         top = anchor.minY - 4
+        isOpen = true
+        transition += 1
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
         NSApp.activate()
+        // Control Center's way in: the sheet fades up while it settles down
+        // from just under the menu bar. A reopen mid fade-out starts from
+        // wherever the fade had got to.
+        if !panel.isVisible { panel.alphaValue = 0 }
         panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.inDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+        presence.show()
+        // The window's shadow follows its content, so it was taken from the
+        // sheet mid-settle; take it again once the sheet is at rest.
+        let opening = transition
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settle) { [weak self] in
+            guard let self, self.transition == opening else { return }
+            self.panel.invalidateShadow()
+        }
         button.highlight(true)
         outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -71,10 +97,25 @@ final class StatusPanel: NSObject {
     }
 
     func close() {
-        panel.orderOut(nil)
+        guard isOpen else { return }
+        isOpen = false
+        transition += 1
+        let closing = transition
         item.button?.highlight(false)
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil
+        presence.hide()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.outDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.transition == closing else { return }
+                self.panel.orderOut(nil)
+                self.panel.alphaValue = 1
+            }
+        }
     }
 
     /// A problem line or the access row changes the panel's height; keep its
@@ -124,7 +165,7 @@ final class StatusPanel: NSObject {
             hidesOnDeactivate = false
         }
 
-        func show(_ view: PanelView) {
+        func show(_ view: PresentedPanel) {
             // A controller, so the window follows the panel's size as it changes.
             let host = NSHostingController(rootView: view)
             host.sizingOptions = [.preferredContentSize]
@@ -145,18 +186,28 @@ final class StatusPanel: NSObject {
 
     #if DEBUG
     /// `NOSLEEP_PANEL_PROBE=<dir>` opens the real panel at launch, then the
-    /// Settings window, and writes a capture of each there, glass and all.
+    /// Settings window, and writes a capture of each there, glass and all:
+    /// `panel.png` at rest, and `open-<ms>.png` and `close-<ms>.png` on the way
+    /// in and out.
     func probe(to directory: URL) {
-        // The status item has no window of its own until the menu bar lays it out.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.open() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [panel] in
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let capture = { [panel] (name: String) in
             if let image = Snapshots.captureOwnWindow(panel) {
                 try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
-                    .write(to: directory.appendingPathComponent("panel.png"))
+                    .write(to: directory.appendingPathComponent("\(name).png"))
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.close(); self.settings.show() }
+        // The status item has no window of its own until the menu bar lays it out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.open() }
+        for ms in [40, 100, 180, 300] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(ms) / 1000) { capture("open-\(ms)") }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { capture("panel") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.close() }
+        for ms in [50, 110] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(ms) / 1000) { capture("close-\(ms)") }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { self.settings.show() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
             guard let window = NSApp.windows.first(where: { $0.title == "NoSleep Settings" }),
                   let image = Snapshots.captureOwnWindow(window) else { return }
@@ -165,4 +216,42 @@ final class StatusPanel: NSObject {
         }
     }
     #endif
+}
+
+// MARK: - Coming and going
+
+private enum Motion {
+    static let inDuration: TimeInterval = 0.22
+    static let outDuration: TimeInterval = 0.16
+    /// How long the opening spring takes to come to rest.
+    static let settle: TimeInterval = 0.45
+}
+
+/// Whether the sheet is showing, kept apart from `PanelView` so the snapshots,
+/// which draw `PanelView` alone, always draw it shown.
+@MainActor @Observable
+final class PanelPresence {
+    private(set) var shown = false
+
+    func show() {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { shown = true }
+    }
+
+    func hide() {
+        withAnimation(.easeIn(duration: 0.16)) { shown = false }
+    }
+}
+
+/// The window fades the sheet in and out; this adds the settle. The sheet
+/// grows from the top edge, under the menu bar item, from a little smaller
+/// than its size. With Reduce Motion the fade is all there is.
+struct PresentedPanel: View {
+    let presence: PanelPresence
+    let content: PanelView
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        content
+            .scaleEffect(presence.shown || reduceMotion ? 1 : 0.94, anchor: .top)
+    }
 }
