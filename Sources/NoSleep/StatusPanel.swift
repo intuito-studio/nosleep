@@ -13,6 +13,7 @@ import SwiftUI
 @MainActor
 final class StatusPanel: NSObject {
     private let controller: Controller
+    private let mascots: MascotStore
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let panel = Panel()
     private let settings: SettingsWindow
@@ -20,11 +21,12 @@ final class StatusPanel: NSObject {
     /// Where the panel's top edge sits, kept while its content grows or shrinks.
     private var top: CGFloat = 0
 
-    init(controller: Controller, updater: Updater, lidEffect: LidEffect) {
+    init(controller: Controller, mascots: MascotStore, updater: Updater, lidEffect: LidEffect) {
         self.controller = controller
-        settings = SettingsWindow(controller: controller, lidEffect: lidEffect, updater: updater)
+        self.mascots = mascots
+        settings = SettingsWindow(controller: controller, mascots: mascots, lidEffect: lidEffect, updater: updater)
         super.init()
-        panel.show(PanelView(controller: controller, updater: updater) { [weak self] in
+        panel.show(PanelView(controller: controller, mascot: { mascots.selected }, updater: updater) { [weak self] in
             self?.close()
             self?.settings.show()
         })
@@ -97,7 +99,7 @@ final class StatusPanel: NSObject {
     private func render() {
         guard let button = item.button else { return }
         let awake = controller.isAwake
-        button.image = (awake ? CatGlyph.awake : .asleep).menuBarImage()
+        button.image = MascotGlyph(mascot: mascots.selected, awake: awake).menuBarImage()
         if awake, let until = controller.until {
             let left = until.timeIntervalSince(controller.now)
             button.title = " " + Format.compact(left)

@@ -17,6 +17,7 @@ final class SlapEffect {
     /// False on a Mac without the accelerometer; the feature is then absent.
     static let isSupported = Accelerometer.open() != nil
 
+    private let mascots: MascotStore
     private let sensor = Accelerometer.open()
     private let detector = SlapDetector()
     private let samples = SampleCount()
@@ -31,7 +32,8 @@ final class SlapEffect {
     /// `NOSLEEP_SLAP_LOG=1`: the rate and peak every two seconds, and each slap, on stdout.
     private var logs = ProcessInfo.processInfo.environment["NOSLEEP_SLAP_LOG"] == "1"
 
-    init() {
+    init(mascots: MascotStore) {
+        self.mascots = mascots
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensAsleep = true; self?.update() }
@@ -116,7 +118,7 @@ final class SlapEffect {
         switch mood.react(at: ProcessInfo.processInfo.systemUptime) {
         case .swat:
             guard swat == nil else { return }
-            let overlay = SwatOverlay(screen: screen, pointer: pointer, strength: slap.strength)
+            let overlay = SwatOverlay(screen: screen, pointer: pointer, strength: slap.strength, mascot: mascots.selected)
             swat = overlay
             overlay.play { [weak self, weak overlay] in
                 guard let self, self.swat === overlay else { return }
@@ -124,7 +126,7 @@ final class SlapEffect {
             }
         case .annoyed:
             guard annoyed == nil else { return }
-            let overlay = AnnoyedOverlay(screen: screen)
+            let overlay = AnnoyedOverlay(screen: screen, mascot: mascots.selected)
             annoyed = overlay
             overlay.play { [weak self, weak overlay] in
                 guard let self, self.annoyed === overlay else { return }
@@ -168,11 +170,11 @@ final class SwatOverlay {
     private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     /// `pointer` in global coordinates, y up.
-    init(screen: NSScreen, pointer: CGPoint, strength: Double) {
+    init(screen: NSScreen, pointer: CGPoint, strength: Double, mascot: Mascot) {
         let frame = screen.frame
         let local = CGPoint(x: pointer.x - frame.minX, y: frame.maxY - pointer.y)
-        let swat = PawSwat(width: frame.width, height: frame.height, pointer: local, strength: strength)
-        state = SwatState(shapes: PawShapes(swat))
+        let swat = PawSwat(width: frame.width, height: frame.height, pointer: local, strength: strength, paws: mascot.paws)
+        state = SwatState(shapes: PawShapes(swat, mascot: mascot))
         window = OverlayWindow.passThrough(over: frame)
         let host = NSHostingView(rootView: PawView(state: state))
         host.frame = NSRect(origin: .zero, size: frame.size)
@@ -235,13 +237,15 @@ private final class SwatState {
 /// The paw's shapes, built once per swat: the boolean operations are too slow for every frame.
 private struct PawShapes {
     let swat: PawSwat
+    let mascot: Mascot
     let silhouette: CGPath
     let rim: CGPath
     let toeGaps: CGPath
     let bounds: CGRect
 
-    init(_ swat: PawSwat) {
+    init(_ swat: PawSwat, mascot: Mascot) {
         self.swat = swat
+        self.mascot = mascot
         silhouette = swat.silhouette
         var down = CGAffineTransform(translationX: 0, y: swat.unit * 0.035)
         rim = silhouette.subtracting(silhouette.copy(using: &down) ?? silhouette)
@@ -250,8 +254,8 @@ private struct PawShapes {
     }
 }
 
-/// The paw in the lid cat's Liquid Glass: a soft shadow, the glass, the
-/// smoky brown, a white rim on the edges that face up, the lines between the
+/// The paw in the lid cat's Liquid Glass: a soft shadow, the glass, its
+/// smoky colour, a white rim on the edges that face up, the lines between the
 /// toes. Drawn once where it reaches; a frame only slides it.
 private struct PawView: View {
     let state: SwatState
@@ -298,9 +302,10 @@ private struct PawView: View {
     private static func drawCoat(_ shapes: PawShapes, in context: GraphicsContext) {
         let bounds = shapes.bounds
         let top = CGPoint(x: 0, y: bounds.minY), bottom = CGPoint(x: 0, y: bounds.maxY)
-        let fur = Gradient(colors: [Color(hex: 0x4a3726), Color(hex: 0x24190f)])
+        let limb = shapes.mascot.limb
+        let fur = Gradient(colors: [Color(hex: limb.top), Color(hex: limb.bottom)])
         context.drawLayer { smoke in
-            smoke.opacity = 0.5
+            smoke.opacity = shapes.mascot.coatOpacity
             smoke.fill(Path(shapes.silhouette), with: .linearGradient(fur, startPoint: top, endPoint: bottom))
         }
         let light = Gradient(colors: [.white.opacity(0.85), .white.opacity(0.25)])
@@ -342,12 +347,12 @@ final class AnnoyedOverlay {
     private var finished: (() -> Void)?
     private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-    init(screen: NSScreen) {
+    init(screen: NSScreen, mascot: Mascot) {
         let frame = screen.frame
         var random = SystemRandomNumberGenerator()
-        let tail = TailSwish(width: frame.width, height: frame.height, fromLeft: Bool.random(), along: .random(in: 0...1))
+        let tail = TailSwish(width: frame.width, height: frame.height, fromLeft: Bool.random(), along: .random(in: 0...1), tail: mascot.tail)
         let mark = AngerMark(width: frame.width, height: frame.height, using: &random)
-        state = AnnoyedState(tail: TailShapes(tail), mark: mark)
+        state = AnnoyedState(tail: TailShapes(tail, mascot: mascot), mark: mark)
         window = OverlayWindow.passThrough(over: frame)
         let host = NSHostingView(rootView: AnnoyedView(state: state))
         host.frame = NSRect(origin: .zero, size: frame.size)
@@ -418,20 +423,23 @@ private final class AnnoyedState {
 
 private struct TailShapes {
     let swish: TailSwish
+    let mascot: Mascot
     let silhouette: CGPath
     let rim: CGPath
     let bounds: CGRect
 
-    init(_ swish: TailSwish) {
+    init(_ swish: TailSwish, mascot: Mascot) {
         self.swish = swish
+        self.mascot = mascot
         silhouette = swish.silhouette
         var down = CGAffineTransform(translationX: 0, y: swish.unit * 0.08)
         rim = silhouette.subtracting(silhouette.copy(using: &down) ?? silhouette)
         bounds = silhouette.boundingBoxOfPath
     }
 
-    private init(swish: TailSwish, silhouette: CGPath, rim: CGPath, bounds: CGRect) {
+    private init(swish: TailSwish, mascot: Mascot, silhouette: CGPath, rim: CGPath, bounds: CGRect) {
         self.swish = swish
+        self.mascot = mascot
         self.silhouette = silhouette
         self.rim = rim
         self.bounds = bounds
@@ -443,12 +451,12 @@ private struct TailShapes {
         guard angle != 0 else { return self }
         let b = swish.base
         var t = CGAffineTransform(translationX: b.x, y: b.y).rotated(by: angle).translatedBy(x: -b.x, y: -b.y)
-        return TailShapes(swish: swish, silhouette: silhouette.copy(using: &t) ?? silhouette,
+        return TailShapes(swish: swish, mascot: mascot, silhouette: silhouette.copy(using: &t) ?? silhouette,
                           rim: rim.copy(using: &t) ?? rim, bounds: bounds)
     }
 }
 
-/// The tail in the same glass and smoky brown as the paw and the lid cat,
+/// The tail in the same smoky glass as the paw and the lid cat,
 /// with the 💢 over it.
 private struct AnnoyedView: View {
     let state: AnnoyedState
@@ -456,9 +464,11 @@ private struct AnnoyedView: View {
     var body: some View {
         let swish = state.tail.swish
         ZStack(alignment: .topLeading) {
-            Tail(state: state)
-                .frame(width: swish.width, height: swish.height * (1 + PawSwat.overdraw), alignment: .topLeading)
-                .modifier(Rise(state: state))
+            if swish.tail != .none {
+                Tail(state: state)
+                    .frame(width: swish.width, height: swish.height * (1 + PawSwat.overdraw), alignment: .topLeading)
+                    .modifier(Rise(state: state))
+            }
             Mark(state: state)
         }
         .frame(width: swish.width, height: swish.height, alignment: .topLeading)
@@ -536,9 +546,10 @@ private struct AnnoyedView: View {
     private static func drawCoat(_ shapes: TailShapes, in context: GraphicsContext) {
         let bounds = shapes.bounds
         let top = CGPoint(x: 0, y: bounds.minY), bottom = CGPoint(x: 0, y: bounds.maxY)
-        let fur = Gradient(colors: [Color(hex: 0x4a3726), Color(hex: 0x24190f)])
+        let limb = shapes.mascot.limb
+        let fur = Gradient(colors: [Color(hex: limb.top), Color(hex: limb.bottom)])
         context.drawLayer { smoke in
-            smoke.opacity = 0.5
+            smoke.opacity = shapes.mascot.coatOpacity
             smoke.fill(Path(shapes.silhouette), with: .linearGradient(fur, startPoint: top, endPoint: bottom))
         }
         let light = Gradient(colors: [.white.opacity(0.85), .white.opacity(0.25)])
@@ -577,7 +588,7 @@ extension SlapEffect {
     /// `NOSLEEP_FOLD_PICTURE` where the paw is clear, and exits. The pointer
     /// is `NOSLEEP_LID_POINTER` (points from the top-left), or a third of the
     /// way in and up. Own-window captures need no Screen Recording.
-    static func probe(to directory: URL) {
+    static func probe(to directory: URL, mascot: Mascot) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard let screen = NSScreen.main else { exit(1) }
         let frame = screen.frame
@@ -588,7 +599,7 @@ extension SlapEffect {
         let moments = [0.06, 0.12, 0.22, 0.33, 0.55]
         for (index, time) in moments.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + Double(index)) {
-                let overlay = SwatOverlay(screen: screen, pointer: pointer, strength: 1)
+                let overlay = SwatOverlay(screen: screen, pointer: pointer, strength: 1, mascot: mascot)
                 overlay.show(at: time)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     let name = "swat-\(Int((time * 1000).rounded())).png"
@@ -600,7 +611,7 @@ extension SlapEffect {
         let annoyedMoments = [0.2, 0.35, 0.5, 0.7]
         for (index, time) in annoyedMoments.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + Double(moments.count + index)) {
-                let overlay = AnnoyedOverlay(screen: screen)
+                let overlay = AnnoyedOverlay(screen: screen, mascot: mascot)
                 overlay.show(at: time)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     let name = "annoyed-\(Int((time * 1000).rounded())).png"

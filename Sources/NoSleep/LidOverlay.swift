@@ -25,7 +25,7 @@ final class LidOverlay {
     var hasPicture: Bool { renderer?.hasPicture ?? false }
     var device: MTLDevice? { renderer?.device }
 
-    init(screen: NSScreen, renderer: FoldRenderer?, flood: FloodRenderer?) {
+    init(screen: NSScreen, mascot: Mascot, renderer: FoldRenderer?, flood: FloodRenderer?) {
         self.renderer = renderer
         self.flood = flood
         let frame = screen.frame
@@ -60,7 +60,7 @@ final class LidOverlay {
         blackout.isHidden = true
         content.addSubview(blackout)
 
-        cat.layout = ScreenCatLayout(width: frame.width, height: frame.height)
+        cat.layout = ScreenCatLayout(width: frame.width, height: frame.height, mascot: mascot)
         let host = NSHostingView(rootView: CatView(state: cat))
         host.frame = content.bounds
         host.autoresizingMask = [.width, .height]
@@ -97,9 +97,16 @@ final class LidOverlay {
     func follow(_ screen: NSScreen) {
         guard window.frame != screen.frame else { return }
         window.setFrame(screen.frame, display: true)
-        cat.layout = ScreenCatLayout(width: screen.frame.width, height: screen.frame.height)
+        cat.layout = ScreenCatLayout(width: screen.frame.width, height: screen.frame.height, mascot: cat.layout.mascot)
         renderer?.layer.contentsScale = screen.backingScaleFactor
         flood?.layer.contentsScale = screen.backingScaleFactor
+        floodDrawn = nil
+    }
+
+    /// Another mascot picked while this is up.
+    func change(to mascot: Mascot) {
+        guard cat.layout.mascot != mascot else { return }
+        cat.layout.mascot = mascot
         floodDrawn = nil
     }
 
@@ -143,7 +150,7 @@ final class LidOverlay {
                     centre.y += drop
                     return centre
                 }
-                flood.render(flood: amount, eyes: eyes, size: window.frame.size, scale: window.backingScaleFactor)
+                flood.render(flood: amount, eyes: eyes, colours: cat.layout.mascot.flood, size: window.frame.size, scale: window.backingScaleFactor)
                 floodDrawn = (amount, rise)
             }
         } else {
@@ -169,8 +176,8 @@ private final class CatState {
 
 /// The whole cat in Liquid Glass, rising from below the bottom edge with its
 /// eyes lit and its paws hooked over the edge: a soft shadow under it, the
-/// glass, a smoky brown tint, a white rim along the edges that face up, then
-/// the eyes. It is drawn once where it sits when up and slid as a whole, so
+/// glass, a smoky tint (the cat's is brown), its markings, a white rim along
+/// the edges that face up, then the eyes. It is drawn once where it sits when up and slid as a whole, so
 /// only the pupils are redrawn when the pointer moves.
 private struct CatView: View {
     let state: CatState
@@ -225,17 +232,19 @@ private struct CatView: View {
         let layout = shapes.layout
         let unit = layout.pawUnit
         let top = CGPoint(x: 0, y: layout.top), bottom = CGPoint(x: 0, y: layout.height)
-        // Smoky brown glass, the hero cat's colour, the desktop still showing.
-        let fur = Gradient(colors: [Color(hex: 0x4a3726), Color(hex: 0x24190f)])
+        let mascot = layout.mascot
+        // Smoky glass, the desktop still showing. The cat's is the hero cat's.
+        let fur = Gradient(colors: [Color(hex: mascot.colors.body), Color(hex: mascot.colors.shade)])
         context.drawLayer { smoke in
-            smoke.opacity = 0.5
+            smoke.opacity = mascot.coatOpacity
             smoke.fill(Path(shapes.head), with: .linearGradient(fur, startPoint: top, endPoint: bottom))
         }
+        drawMarkings(shapes, in: context)
         // The paws lie over the head, so they cast onto it and are a shade deeper.
         context.drawLayer { paws in
-            paws.opacity = 0.55
+            paws.opacity = min(mascot.coatOpacity + 0.05, 1)
             paws.addFilter(.shadow(color: .black.opacity(0.45), radius: unit * 0.15, x: 0, y: unit * 0.08))
-            paws.fill(Path(shapes.paws), with: .color(Color(hex: 0x2a1d12)))
+            paws.fill(Path(shapes.paws), with: .color(Color(hex: mascot.isCat ? 0x2a1d12 : mascot.limb.bottom)))
         }
         // Bright at the ears, faint by the chin.
         let light = Gradient(colors: [.white.opacity(0.85), .white.opacity(0.25)])
@@ -250,21 +259,41 @@ private struct CatView: View {
         }
     }
 
-    /// The irises, glowing.
+    /// Each faded and blurred on its own, and none past the head's edge.
+    private static func drawMarkings(_ shapes: CatShapes, in context: GraphicsContext) {
+        var context = context
+        context.clip(to: Path(shapes.head))
+        for (marking, shape) in zip(shapes.layout.mascot.markings, shapes.markings) {
+            let box = shape.boundingBoxOfPath
+            let colours = Gradient(colors: [Color(hex: marking.color), Color(hex: marking.fade ?? marking.color)])
+            context.drawLayer { layer in
+                layer.opacity = marking.opacity
+                if marking.blur > 0 { layer.addFilter(.blur(radius: marking.blur * shapes.layout.scale)) }
+                layer.fill(Path(shape), with: .linearGradient(colours, startPoint: CGPoint(x: 0, y: box.minY), endPoint: CGPoint(x: 0, y: box.maxY)))
+            }
+        }
+    }
+
+    /// The irises. The cat's glow, lit from the middle, as do eyes without a
+    /// pupil; the others are lit from below, dark under the lid.
     static func drawIrises(_ layout: ScreenCatLayout, in context: GraphicsContext) {
+        let mascot = layout.mascot, base = mascot.colors.eyes
         let iris = Gradient(stops: [
-            .init(color: Color(hex: 0xffe68a), location: 0),
-            .init(color: Color(hex: 0xffd13d), location: 0.7),
-            .init(color: Color(hex: 0xd99a00), location: 1),
+            .init(color: Color(hex: mascot.isCat ? 0xffe68a : Mascot.mix(base, 0xffffff, 0.4)), location: 0),
+            .init(color: Color(hex: base), location: mascot.isCat ? 0.7 : 0.6),
+            .init(color: Color(hex: mascot.isCat ? 0xd99a00 : Mascot.mix(base, mascot.colors.pupils, 0.35)), location: 1),
         ])
+        let size = mascot.eyes.radii.height * layout.scale
         context.drawLayer { eyes in
-            eyes.addFilter(.shadow(color: Color(hex: 0xffd13d).opacity(0.55), radius: glowRadius(layout)))
+            if mascot.isCat || mascot.eyes.pupil == .none {
+                eyes.addFilter(.shadow(color: Color(hex: base).opacity(0.55), radius: glowRadius(layout)))
+            }
             for index in 0..<layout.eyeCount {
                 // The site's iris is lit from a little above centre; one centre, nudged up, comes close.
                 var centre = layout.eyeCentre(index)
-                centre.y -= 5 * layout.scale
+                centre.y += mascot.isCat ? -5 * layout.scale : 0.6 * size
                 eyes.fill(Path(layout.eye(index)), with: .radialGradient(
-                    iris, center: centre, startRadius: 4 * layout.scale, endRadius: 45 * layout.scale))
+                    iris, center: centre, startRadius: mascot.isCat ? 4 * layout.scale : 0, endRadius: mascot.isCat ? size : 1.6 * size))
             }
         }
     }
@@ -314,7 +343,7 @@ private struct FloodEyesView: View {
     }
 }
 
-/// The slit pupils and their glints, in a canvas no bigger than the eyes, so
+/// The pupils and their glints, in a canvas no bigger than the eyes, so
 /// a pointer moving redraws two small shapes and nothing else.
 private struct Pupils: View {
     let state: CatState
@@ -327,8 +356,10 @@ private struct Pupils: View {
         Canvas { context, _ in
             context.translateBy(x: -bounds.minX, y: -bounds.minY)
             for index in 0..<layout.eyeCount {
-                context.fill(Path(layout.pupil(index, look: look)), with: .color(Color(hex: 0x120c07)))
-                context.fill(Path(shapes.glints[index]), with: .color(.white.opacity(0.6)))
+                context.fill(Path(layout.pupil(index, look: look)), with: .color(Color(hex: layout.mascot.colors.pupils)))
+                for glint in layout.glints(index, look: look) {
+                    context.fill(Path(glint), with: .color(.white.opacity(layout.mascot.isCat ? 0.6 : 0.95)))
+                }
             }
         }
         .frame(width: bounds.width, height: bounds.height)
@@ -336,7 +367,7 @@ private struct Pupils: View {
     }
 }
 
-/// The shapes that only change with the screen's size, built once: the
+/// The shapes that only change with the screen's size or the mascot, built once: the
 /// boolean operations are too slow to run every frame.
 @MainActor
 private final class CatShapes {
@@ -347,7 +378,7 @@ private final class CatShapes {
     let headRim: CGPath
     let pawRim: CGPath
     let toeGaps: [CGPath]
-    let glints: [CGPath]
+    let markings: [CGPath]
 
     private init(_ layout: ScreenCatLayout) {
         self.layout = layout
@@ -357,13 +388,13 @@ private final class CatShapes {
         headRim = layout.rim(of: head)
         pawRim = layout.rim(of: paws)
         toeGaps = ScreenCatLayout.Side.allCases.map(layout.toeGaps)
-        glints = (0..<layout.eyeCount).map(layout.glint)
+        markings = layout.markings
     }
 
     private static var last: CatShapes?
 
     static func shared(for layout: ScreenCatLayout) -> CatShapes {
-        if let last, last.layout.width == layout.width, last.layout.height == layout.height { return last }
+        if let last, last.layout.width == layout.width, last.layout.height == layout.height, last.layout.mascot == layout.mascot { return last }
         let shapes = CatShapes(layout)
         last = shapes
         return shapes

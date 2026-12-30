@@ -6,11 +6,13 @@ import SwiftUI
 /// panel, which is for switching on and off.
 struct SettingsView: View {
     let controller: Controller
+    let mascots: MascotStore
     let lidEffect: LidEffect
     let updater: Updater
 
     var body: some View {
         Form {
+            MascotSection(store: mascots)
             if lidEffect.isAvailable {
                 LidSection(effect: lidEffect)
             } else {
@@ -26,7 +28,63 @@ struct SettingsView: View {
     static let size = NSSize(width: 460, height: 560)
 }
 
-/// The lid effect's one choice. The cat needs nothing; the fold needs
+/// Who sits in the menu bar and comes up with the lid: one that ships with
+/// NoSleep, or one imported from a file. Files stay on this Mac.
+private struct MascotSection: View {
+    let store: MascotStore
+
+    var body: some View {
+        Section {
+            Picker(selection: Binding(get: { store.selected.id }, set: { store.select($0) })) {
+                ForEach(Mascot.builtIn) { row($0) }
+                if !store.imported.isEmpty {
+                    Divider()
+                    ForEach(store.imported) { row($0) }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    ForEach([false, true], id: \.self) { awake in
+                        Image(nsImage: MascotGlyph(mascot: store.selected, awake: awake).badgeImage(points: 32))
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Mascot")
+            }
+            HStack {
+                Button("Import…") { store.chooseFile() }
+                Button("Save Starter Kit…") { store.saveKit() }
+                Spacer()
+                if store.imported.contains(where: { $0.id == store.selected.id }) {
+                    Button("Remove") { store.removeSelected() }
+                }
+            }
+            if let problem = store.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("Mascot")
+        } footer: {
+            Text("To make your own, save the starter kit and give it to your AI agent with a description. Import the mascot.json it makes. It stays on this Mac.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func row(_ mascot: Mascot) -> some View {
+        Label {
+            Text(mascot.name)
+        } icon: {
+            Image(nsImage: MascotGlyph(mascot: mascot, awake: true).badgeImage(points: 16))
+        }
+        .tag(mascot.id)
+    }
+}
+
+/// The lid effect's one choice. The mascot needs nothing; the fold needs
 /// Screen Recording, and this click is the only place that asks for it.
 private struct LidSection: View {
     let effect: LidEffect
@@ -39,7 +97,7 @@ private struct LidSection: View {
             ))
             if effect.foldsScreen, !effect.hasScreenRecording {
                 HStack {
-                    Text("Needs Screen Recording. Until then, only the cat shows.")
+                    Text("Needs Screen Recording. Until then, only the mascot shows.")
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Open Settings…") { effect.openScreenRecordingSettings() }
@@ -48,7 +106,7 @@ private struct LidSection: View {
         } header: {
             Text("Lid")
         } footer: {
-            Text("While NoSleep is on, the cat comes up as the lid closes\(SlapEffect.isSupported ? "; slap the Mac and it swats at the pointer, slap it again and it loses patience" : ""). Folding holds the desktop still while the lid turns around it, and needs Screen Recording.")
+            Text("While NoSleep is on, your mascot comes up as the lid closes\(SlapEffect.isSupported ? "; slap the Mac and it swats at the pointer, slap it again and it loses patience" : ""). Folding holds the desktop still while the lid turns around it, and needs Screen Recording.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,7 +178,7 @@ private struct UpdatesSection: View {
 private struct NoLidSensorSection: View {
     var body: some View {
         Section("Lid") {
-            Text("This Mac doesn't report its lid angle, so the cat and the fold don't show as the lid closes. Keeping it awake with the lid shut works as usual.")
+            Text("This Mac doesn't report its lid angle, so the mascot and the fold don't show as the lid closes. Keeping it awake with the lid shut works as usual.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -173,12 +231,14 @@ private struct ActivitySection: View {
 @MainActor
 final class SettingsWindow {
     private let controller: Controller
+    private let mascots: MascotStore
     private let lidEffect: LidEffect
     private let updater: Updater
     private var window: NSWindow?
 
-    init(controller: Controller, lidEffect: LidEffect, updater: Updater) {
+    init(controller: Controller, mascots: MascotStore, lidEffect: LidEffect, updater: Updater) {
         self.controller = controller
+        self.mascots = mascots
         self.lidEffect = lidEffect
         self.updater = updater
     }
@@ -199,7 +259,7 @@ final class SettingsWindow {
             contentRect: NSRect(origin: .zero, size: SettingsView.size),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
-        window.contentView = NSHostingView(rootView: SettingsView(controller: controller, lidEffect: lidEffect, updater: updater))
+        window.contentView = NSHostingView(rootView: SettingsView(controller: controller, mascots: mascots, lidEffect: lidEffect, updater: updater))
         window.title = "NoSleep Settings"
         window.isReleasedWhenClosed = false
         window.center()

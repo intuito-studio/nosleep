@@ -52,9 +52,23 @@ set yourself stays. The timer keeps running throughout. The built-in microphone
 is cut off in hardware while the lid is closed, so record with AirPods or an
 external mic.
 
+### Mascots
+
+The cat is the default. **Settings… → Mascot** has ten more: a dog, a dinosaur, a
+person, a bunny, an owl, and five of NoSleep's own: Fizzle, a small storm cloud;
+Glitch, a pixel monster; Widget, a robot; Orbit, a ringed planet; and Sprout, a
+seedling. The one you pick sits in the menu bar, comes up with the lid and
+answers a slap.
+
+To make your own, click **Save Starter Kit…** there. It saves a folder with a
+[guide](Resources/MascotKit/GUIDE.md), a blank `mascot.json` and an example.
+Give the folder to your AI agent, say what you want, then **Import…** the
+`mascot.json` it makes. It is kept in `~/Library/Application Support/NoSleep` and
+never leaves your Mac.
+
 ### Closing the lid
 
-On a MacBook whose lid angle can be read, the cat comes up from below the screen
+On a MacBook whose lid angle can be read, the cat, or the mascot you picked, comes up from below the screen
 in Liquid Glass as the lid passes upright during a session, its paws over the
 bottom edge and its lit eyes following the pointer: a sign NoSleep is holding
 on. **Fold the screen as the lid closes**,
@@ -154,6 +168,7 @@ rm ~/Library/LaunchAgents/dev.intuito.nosleep.backstop.plist
 rm -rf /Applications/NoSleep.app
 sudo rm /etc/sudoers.d/nosleep
 defaults delete dev.intuito.nosleep
+rm -rf ~/Library/Application\ Support/NoSleep
 ```
 
 ## Build

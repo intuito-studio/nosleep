@@ -23,6 +23,7 @@ final class LidEffect {
     private(set) var hasScreenRecording = CGPreflightScreenCaptureAccess()
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let mascots: MascotStore
     @ObservationIgnored private var readAngle: () -> Double?
     @ObservationIgnored private var awake = false
     @ObservationIgnored private var poll: Timer?
@@ -55,7 +56,8 @@ final class LidEffect {
 
     private static let foldKey = "foldsScreen"
 
-    init(defaults: UserDefaults = .standard) {
+    init(mascots: MascotStore, defaults: UserDefaults = .standard) {
+        self.mascots = mascots
         self.defaults = defaults
         foldsScreen = defaults.bool(forKey: Self.foldKey)
         let sensor = LidAngleSensor.open()
@@ -158,6 +160,7 @@ final class LidEffect {
             rise.snap(to: LidCurves.catRise(at: spring.value))
             present(on: screen)
         }
+        overlay?.change(to: mascots.selected)
         pointer = tracksPointer(at: angle) ? pointerLocation() : nil
         displayLink?.isPaused = false
     }
@@ -187,7 +190,7 @@ final class LidEffect {
         folds = debugPicture != nil || (foldsScreen && hasScreenRecording)
         if renderer == nil { renderer = FoldRenderer() }
         if flood == nil, let device = renderer?.device ?? MTLCreateSystemDefaultDevice() { flood = FloodRenderer(device: device) }
-        let overlay = LidOverlay(screen: screen, renderer: renderer, flood: flood)
+        let overlay = LidOverlay(screen: screen, mascot: mascots.selected, renderer: renderer, flood: flood)
         overlay.show()
         self.overlay = overlay
         lastFrame = 0

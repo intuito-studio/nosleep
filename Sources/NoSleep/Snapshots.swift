@@ -9,7 +9,7 @@ import SwiftUI
 /// corner while it runs: glass only renders on screen.
 @MainActor
 enum Snapshots {
-    static func render(to directory: URL) {
+    static func render(to directory: URL, mascots: MascotStore) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let states: [(String, Controller)] = [
             ("normal", .preview(awake: false)),
@@ -41,15 +41,15 @@ enum Snapshots {
         let window = SnapshotWindow()
         for (name, controller) in states {
             for dark in [false, true] {
-                write(MenuPanel(dark: dark) { PanelView(controller: controller, updater: name == "update" ? update : nil) },
+                write(MenuPanel(dark: dark) { PanelView(controller: controller, mascot: { mascots.selected }, updater: name == "update" ? update : nil) },
                       dark: dark, in: window, to: directory.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
             }
         }
         let settings = Controller.preview(awake: true).withLog(night)
-        let lidEffect = LidEffect(defaults: UserDefaults(suiteName: "nosleep.preview")!)
+        let lidEffect = LidEffect(mascots: mascots, defaults: UserDefaults(suiteName: "nosleep.preview")!)
         let checked = Updater.preview(.upToDate, lastResult: .upToDate(Date().addingTimeInterval(-2 * 3600)))
         for dark in [false, true] {
-            write(SettingsView(controller: settings, lidEffect: lidEffect, updater: checked), dark: dark, in: window,
+            write(SettingsView(controller: settings, mascots: mascots, lidEffect: lidEffect, updater: checked), dark: dark, in: window,
                   to: directory.appendingPathComponent("settings-\(dark ? "dark" : "light").png"))
         }
         window.orderOut(nil)

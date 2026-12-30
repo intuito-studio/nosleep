@@ -62,12 +62,14 @@ public enum LidCurves {
         return 1 - smoothstep(reach * 0.45, reach, distance)
     }
 
-    /// The flood's colour in linear light: amber at the eyes, a deeper
-    /// orange towards the edges.
+    /// The cat's flood in linear light (`Mascot.flood` has the others'):
+    /// amber at the eyes, a deeper orange towards the edges.
     public static func floodColour(distance: Double) -> SIMD3<Double> {
-        let t = smoothstep(0, 1.4, distance)
-        return SIMD3(1, 0.46, 0.03) + (SIMD3(1, 0.14, 0) - SIMD3(1, 0.46, 0.03)) * t
+        floodNear + (floodFar - floodNear) * smoothstep(0, 1.4, distance)
     }
+
+    static let floodNear = SIMD3(1, 0.46, 0.03)
+    static let floodFar = SIMD3(1, 0.14, 0)
 
     /// How strongly the eyes are drawn again over the flood: in by the time
     /// it is a third of the way, so they never drown in their own light.

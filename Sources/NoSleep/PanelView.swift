@@ -7,13 +7,15 @@ import SwiftUI
 /// draws its own control.
 struct PanelView: View {
     let controller: Controller
+    /// Read while drawing, so picking another one redraws the open panel.
+    var mascot: () -> Mascot = { .cat }
     var updater: Updater?
     var openSettings: () -> Void = {}
 
     var body: some View {
         GlassGroup {
             VStack(spacing: 10) {
-                AwakeTile(controller: controller)
+                AwakeTile(controller: controller, mascot: mascot())
 
                 if let report = controller.lastLid, controller.now.timeIntervalSince(report.openedAt) < 12 * 3600 {
                     LidReportLine(report: report)
@@ -94,11 +96,12 @@ struct PanelView: View {
 
 private struct AwakeTile: View {
     let controller: Controller
+    let mascot: Mascot
 
     var body: some View {
         Button { controller.setAwake(!controller.isAwake) } label: {
             HStack(spacing: 12) {
-                StateCircle(isAwake: controller.isAwake, fractionLeft: controller.timerFractionLeft)
+                StateCircle(mascot: mascot, isAwake: controller.isAwake, fractionLeft: controller.timerFractionLeft)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(controller.isAwake ? "Awake" : "Normal sleep")
                         .font(.system(size: 14, weight: .semibold))
@@ -182,6 +185,7 @@ private struct LidReportLine: View {
 
 /// Control Center's round toggle: filled with the tint when on, a quiet disc when off.
 private struct StateCircle: View {
+    let mascot: Mascot
     let isAwake: Bool
     let fractionLeft: Double?
 
@@ -189,9 +193,9 @@ private struct StateCircle: View {
         ZStack {
             Circle().fill(isAwake ? AnyShapeStyle(Palette.amber) : AnyShapeStyle(.fill.secondary))
             if isAwake {
-                Image(nsImage: CatGlyph.awake.badgeImage(points: 20))
+                Image(nsImage: MascotGlyph(mascot: mascot, awake: true).badgeImage(points: 20))
             } else {
-                Image(nsImage: CatGlyph.asleep.badgeImage(points: 20))
+                Image(nsImage: MascotGlyph(mascot: mascot, awake: false).badgeImage(points: 20))
                     .renderingMode(.template)
                     .foregroundStyle(.primary)
             }

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "",
+  "head": "",
+  "eyes": {
+    "left": { "x": 75, "y": 105 },
+    "right": { "x": 155, "y": 105 },
+    "width": 44,
+    "height": 56,
+    "shape": "round",
+    "pupil": "round"
+  },
+  "colors": {
+    "body": "",
+    "shade": "",
+    "eyes": "",
+    "pupils": ""
+  },
+  "markings": [],
+  "paws": "paw",
+  "tail": "none"
+}

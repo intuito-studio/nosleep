@@ -263,8 +263,10 @@ struct ScreenCatLayoutTests {
                 for y in [-1.0, 0, 1] {
                     let pupil = layout.pupil(index, look: CatLook(x: x, y: y))
                     // Every point of the outline is on or inside the eye's ellipse.
-                    let outside = points(of: pupil.flattened(threshold: 0.1)).map { p in
-                        pow((p.x - eye.midX) / (eye.width / 2), 2) + pow((p.y - eye.midY) / (eye.height / 2), 2)
+                    let outside = points(of: pupil.flattened(threshold: 0.1)).map { p -> Double in
+                        let across = Double((p.x - eye.midX) / (eye.width / 2))
+                        let down = Double((p.y - eye.midY) / (eye.height / 2))
+                        return across * across + down * down
                     }.max() ?? 0
                     #expect(outside < 1.01)
                     #expect(pupil.boundingBoxOfPath.height > 30 * layout.scale)

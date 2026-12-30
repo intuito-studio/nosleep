@@ -1,6 +1,7 @@
 import CoreGraphics
 
-/// The cat on a screen `width` × `height` points, y down: the app's cat head,
+/// The mascot on a screen `width` × `height` points, y down; the cat unless
+/// another is picked, and called the cat throughout. Its head,
 /// big, its chin below the bottom edge, and two front paws hooked over that
 /// edge at its cheeks. Everything here is where the cat sits once it is up;
 /// `drop(rise:)` says how far below that it is on the way. The home page draws
@@ -8,10 +9,12 @@ import CoreGraphics
 public struct ScreenCatLayout: Sendable {
     public var width: Double
     public var height: Double
+    public var mascot: Mascot
 
-    public init(width: Double, height: Double) {
+    public init(width: Double, height: Double, mascot: Mascot = .cat) {
         self.width = width
         self.height = height
+        self.mascot = mascot
     }
 
     public enum Side: Double, CaseIterable, Sendable {
@@ -35,28 +38,22 @@ public struct ScreenCatLayout: Sendable {
         CGAffineTransform(translationX: width / 2 - 115 * scale, y: top).scaledBy(x: scale, y: scale)
     }
 
-    /// Ears up top, a wide round jaw, a small point at each cheek. The same
-    /// outline as `CatGlyph.head` and `CAT_HEAD` in site/lib/cat.ts, which
-    /// this module cannot import: change one, change all three.
-    static let headOutline: CGPath = {
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: 0, y: 120))
-        path.addLine(to: CGPoint(x: 12, y: 116))
-        path.addCurve(to: CGPoint(x: 42, y: 0), control1: CGPoint(x: 12, y: 70), control2: CGPoint(x: 28, y: 10))
-        path.addCurve(to: CGPoint(x: 80, y: 46), control1: CGPoint(x: 54, y: 8), control2: CGPoint(x: 66, y: 36))
-        path.addCurve(to: CGPoint(x: 150, y: 46), control1: CGPoint(x: 102, y: 36), control2: CGPoint(x: 128, y: 36))
-        path.addCurve(to: CGPoint(x: 188, y: 0), control1: CGPoint(x: 164, y: 36), control2: CGPoint(x: 176, y: 8))
-        path.addCurve(to: CGPoint(x: 218, y: 116), control1: CGPoint(x: 202, y: 10), control2: CGPoint(x: 218, y: 70))
-        path.addLine(to: CGPoint(x: 230, y: 120))
-        path.addCurve(to: CGPoint(x: 115, y: 200), control1: CGPoint(x: 226, y: 172), control2: CGPoint(x: 178, y: 200))
-        path.addCurve(to: CGPoint(x: 0, y: 120), control1: CGPoint(x: 52, y: 200), control2: CGPoint(x: 4, y: 172))
-        path.closeSubpath()
-        return path
-    }()
-
+    /// Merged into one outline, since a head may be drawn as several shapes.
+    /// The cat's is `Mascot.cat`, the same as `CatGlyph.head` and `CAT_HEAD`
+    /// in site/lib/cat.ts: change one, change all three.
     public var head: CGPath {
         var t = headTransform
-        return Self.headOutline.copy(using: &t) ?? Self.headOutline
+        let head = mascot.head.copy(using: &t) ?? mascot.head
+        return head.union(head)
+    }
+
+    /// The area each marking colours, in the order they are drawn. Not cut to
+    /// the head: a blurred one has to run on past the edge it is clipped at.
+    public var markings: [CGPath] {
+        mascot.markings.map { marking in
+            var t = headTransform
+            return marking.shape.copy(using: &t) ?? marking.shape
+        }
     }
 
     // MARK: - The paws
@@ -77,7 +74,7 @@ public struct ScreenCatLayout: Sendable {
         let t = pawTransform(side)
         let mitt = CGMutablePath()
         mitt.addEllipse(in: CGRect(x: -0.46, y: 0.06 - 0.3, width: 0.92, height: 0.6), transform: t)
-        for x in Self.toeCentres {
+        for x in Self.toeCentres where mascot.paws != .mitten {
             mitt.addEllipse(in: CGRect(x: x - 0.13, y: Self.toeY - 0.12, width: 0.26, height: 0.24), transform: t)
         }
         return mitt.union(mitt)
@@ -91,7 +88,7 @@ public struct ScreenCatLayout: Sendable {
     public func toeGaps(_ side: Side) -> CGPath {
         let t = pawTransform(side)
         let path = CGMutablePath()
-        for x in [-0.2, 0, 0.2] {
+        for x in [-0.2, 0, 0.2] where mascot.paws != .mitten {
             path.move(to: CGPoint(x: x, y: 0.18), transform: t)
             path.addLine(to: CGPoint(x: x, y: 0.34), transform: t)
         }
@@ -117,54 +114,48 @@ public struct ScreenCatLayout: Sendable {
 
     // MARK: - The eyes
 
-    /// Centre and radii on the head grid, as `CatGlyph.eyes` and `CAT_EYES`.
-    static let eyeCentres = [CGPoint(x: 70, y: 107), CGPoint(x: 160, y: 107)]
-    static let eyeRadii = CGSize(width: 29, height: 45)
-    /// How far a pupil moves for a full look, in grid units, as on the hero cat.
-    public static let lookReach = CGSize(width: 13, height: 16)
+    /// How far a pupil moves for a full look, in grid units. A slit's is the
+    /// hero cat's; a big pupil goes just to the edge of the eye.
+    public var lookReach: CGSize {
+        if mascot.eyes.pupil != .slit {
+            return CGSize(width: mascot.eyes.radii.width * 0.24, height: mascot.eyes.radii.height * 0.24)
+        }
+        return CGSize(width: 13 * mascot.eyeScale.width, height: 16 * mascot.eyeScale.height)
+    }
 
-    public var eyeCount: Int { Self.eyeCentres.count }
+    public var eyeCount: Int { mascot.eyes.centres.count }
 
     public func eye(_ index: Int) -> CGPath {
-        CGPath(ellipseIn: Self.eyeRect(index), transform: [headTransform])
+        var t = headTransform
+        let eye = mascot.eye(index)
+        return eye.copy(using: &t) ?? eye
     }
 
     /// The eye's centre in points.
-    public func eyeCentre(_ index: Int) -> CGPoint { Self.eyeCentres[index].applying(headTransform) }
+    public func eyeCentre(_ index: Int) -> CGPoint { mascot.eyes.centres[index].applying(headTransform) }
 
     /// Both eyes' bounds in points, with the glints and pupils inside.
     public var eyesBounds: CGRect {
         (0..<eyeCount).map { eye($0).boundingBoxOfPath }.reduce(CGRect.null) { $0.union($1) }
     }
 
-    /// The slit pupil, its tips rounded, turned by `look` and cut to the eye,
-    /// since at the far ends of a look its tips would poke past the lids.
+    /// The pupil, turned by `look` and cut to the eye, since at the far ends
+    /// of a look its tips would poke past the lids.
     public func pupil(_ index: Int, look: CatLook) -> CGPath {
-        let cx = Self.eyeCentres[index].x
-        let top = 75.0, bottom = 139.0, mid = (top + bottom) / 2, w = 6.2
-        let slit = CGMutablePath()
-        slit.move(to: CGPoint(x: cx, y: top))
-        slit.addCurve(to: CGPoint(x: cx + w, y: mid), control1: CGPoint(x: cx + 2.4, y: top), control2: CGPoint(x: cx + w, y: top + 20))
-        slit.addCurve(to: CGPoint(x: cx, y: bottom), control1: CGPoint(x: cx + w, y: bottom - 20), control2: CGPoint(x: cx + 2.4, y: bottom))
-        slit.addCurve(to: CGPoint(x: cx - w, y: mid), control1: CGPoint(x: cx - 2.4, y: bottom), control2: CGPoint(x: cx - w, y: bottom - 20))
-        slit.addCurve(to: CGPoint(x: cx, y: top), control1: CGPoint(x: cx - w, y: top + 20), control2: CGPoint(x: cx - 2.4, y: top))
-        slit.closeSubpath()
-        var turn = CGAffineTransform(translationX: look.x * Self.lookReach.width, y: look.y * Self.lookReach.height)
+        let ahead = mascot.pupil(index)
+        var turn = CGAffineTransform(translationX: look.x * lookReach.width, y: look.y * lookReach.height)
             .concatenating(headTransform)
-        let moved = slit.copy(using: &turn) ?? slit
+        let moved = ahead.copy(using: &turn) ?? ahead
         return moved.intersection(eye(index))
     }
 
-    /// The glint: a small tilted oval high in the eye.
-    public func glint(_ index: Int) -> CGPath {
-        let c = Self.eyeCentres[index]
-        let t = CGAffineTransform(translationX: c.x - 10, y: c.y - 22).rotated(by: -0.3).concatenating(headTransform)
-        return CGPath(ellipseIn: CGRect(x: -5, y: -7, width: 10, height: 14), transform: [t])
-    }
-
-    static func eyeRect(_ index: Int) -> CGRect {
-        let c = eyeCentres[index], r = eyeRadii
-        return CGRect(x: c.x - r.width, y: c.y - r.height, width: 2 * r.width, height: 2 * r.height)
+    /// The light caught in the eye. The cat's stays put; in the others it
+    /// goes with the pupil, part of the way.
+    public func glints(_ index: Int, look: CatLook) -> [CGPath] {
+        let share = mascot.isCat ? 0 : 0.6
+        var turn = CGAffineTransform(translationX: look.x * lookReach.width * share, y: look.y * lookReach.height * share)
+            .concatenating(headTransform)
+        return mascot.glints(index).map { $0.copy(using: &turn) ?? $0 }
     }
 
     /// How far `point` (screen points, y down) is from the nearer eye, in
@@ -181,7 +172,8 @@ public struct ScreenCatLayout: Sendable {
     /// with the cat at `rise`: towards it, from between its eyes, all the way
     /// once the pointer is about its own head's width away, as on the hero cat.
     public func look(at point: CGPoint, rise: Double) -> CatLook {
-        let centre = CGPoint(x: 115, y: 107).applying(headTransform)
+        let eyes = mascot.eyes
+        let centre = CGPoint(x: (eyes.left.x + eyes.right.x) / 2, y: (eyes.left.y + eyes.right.y) / 2).applying(headTransform)
         let reach = scale * 220
         let dx = (point.x - centre.x) / reach
         let dy = (point.y - centre.y - drop(rise: rise)) / reach
