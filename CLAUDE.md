@@ -39,6 +39,9 @@ snapshots. `NOSLEEP_SLAP_PROBE=10` runs the accelerometer alone for 10 s and
 prints its rate and each slap; `NOSLEEP_SLAP_LOG=1` prints the same from a
 normal run.
 
+`NOSLEEP_MASCOT=<id>` (debug build), or a path to a mascot file, picks the
+mascot for a run without saving it, the snapshots and the probes above included.
+
 Building needs full Xcode, not just the Command Line Tools: `actool` compiles
 `Resources/AppIcon.icon` (an Icon Composer bundle) into the Liquid Glass icon.
 
@@ -47,6 +50,7 @@ Building needs full Xcode, not just the Command Line Tools: `actool` compiles
 ```
 Sources/NoSleepCore   the sleep switch, the battery, the stop rules, the lid sensor and its curves. No UI.
 Sources/NoSleep       the menu bar app: Controller (state), PanelView, app delegate
+Resources/MascotKit     the starter kit Settings saves: guide, blank mascot.json, example
 Resources/AppIcon.icon  the icon: one cat layer, colour and glass in icon.json
 Scripts/              bundle.sh, release.sh, make-icon.swift (`make icon` redraws the cat layer)
 install.sh            the curl | bash installer, served from main
@@ -97,6 +101,17 @@ points, eyes closed curves when asleep, open with slit pupils when awake. Both
 menu bar images are templates; colour on the grey menu bar cost contrast. The
 panel badge is brown with yellow eyes when awake. `make icon` compiles
 CatGlyph.swift on its own and redraws the icon's head and eyes layers.
+
+**A mascot is data.** `Mascot` (NoSleepCore) is a head outline, two eyes,
+colours and markings on the cat's grid; `BuiltInMascots.swift` holds the ones
+that ship, and `MascotFile` reads imported ones from JSON. All of them are
+original characters: don't add one from a film, game or brand. The lid overlay
+and the slap draw any of them, and still say "cat" in their names. The cat keeps
+its exact old look through `isCat`, and its menu bar image is still `CatGlyph`.
+Imported files are copied to Application Support and never sent anywhere.
+`Resources/MascotKit/GUIDE.md` tells people's AI agents the format and every
+limit `MascotFile` checks: change one, change the other. A change that old
+files can't be read under needs a new `format` number.
 
 **The panel is for switching.** The full activity log lives in
 `SettingsView`, an AppKit-owned window opened from the panel's Settings…

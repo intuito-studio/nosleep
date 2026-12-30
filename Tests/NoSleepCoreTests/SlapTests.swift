@@ -210,7 +210,7 @@ struct AnnoyedTests {
     func lashes() {
         let tail = TailSwish(width: screen.width, height: screen.height, fromLeft: false, along: 0.3)
         let angles = stride(from: 0.0, to: TailSwish.duration, by: 0.01).map { tail.angle(at: $0) }
-        let crossings = zip(angles, angles.dropFirst()).filter { ($0 < 0) != ($1 < 0) && $0 != 0 && $1 != 0 }.count
+        let crossings = zip(angles, angles.dropFirst()).filter { (a: Double, b: Double) -> Bool in a * b < 0 }.count
         #expect(crossings >= 5)
         #expect(angles.map(abs).max()! > 0.25)
         #expect(tail.angle(at: 0) == 0 && tail.angle(at: TailSwish.duration) == 0)

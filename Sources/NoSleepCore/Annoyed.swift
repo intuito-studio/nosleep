@@ -38,9 +38,11 @@ public struct TailSwish: Sendable {
     public let side: Double
     /// Tail units to points: the tail stands about half the screen tall.
     public let unit: Double
+    public let tail: Mascot.Tail
 
     /// `along` is 0 to 1 across the corner it comes up in, 0 nearest the edge.
-    public init(width: Double, height: Double, fromLeft: Bool, along: Double) {
+    public init(width: Double, height: Double, fromLeft: Bool, along: Double, tail: Mascot.Tail = .slim) {
+        self.tail = tail
         self.width = width
         self.height = height
         side = fromLeft ? 1 : -1
@@ -52,22 +54,57 @@ public struct TailSwish: Sendable {
     /// From below the bottom edge up through a gentle bend, the tip hooked
     /// back over, the way a cat holds a tail it is about to lash.
     public var spine: CGPath {
-        let t = CGAffineTransform(translationX: base.x, y: base.y).scaledBy(x: side * unit, y: unit)
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: 0, y: 0.6), transform: t)
-        path.addCurve(to: CGPoint(x: 0.45, y: -2.5), control1: CGPoint(x: -0.1, y: -1.1),
-                      control2: CGPoint(x: 0.55, y: -1.7), transform: t)
-        path.addCurve(to: CGPoint(x: -0.05, y: -3.0), control1: CGPoint(x: 0.4, y: -2.95),
-                      control2: CGPoint(x: 0.15, y: -3.1), transform: t)
+        path.move(to: Self.spinePoints[0], transform: placement)
+        for i in [1, 4] {
+            path.addCurve(to: Self.spinePoints[i + 2], control1: Self.spinePoints[i], control2: Self.spinePoints[i + 1], transform: placement)
+        }
         return path
     }
 
+    private var placement: CGAffineTransform {
+        CGAffineTransform(translationX: base.x, y: base.y).scaledBy(x: side * unit, y: unit)
+    }
+
+    /// Two curves in tail units: where the first starts, then each one's controls and end.
+    private static let spinePoints = [
+        CGPoint(x: 0, y: 0.6),
+        CGPoint(x: -0.1, y: -1.1), CGPoint(x: 0.55, y: -1.7), CGPoint(x: 0.45, y: -2.5),
+        CGPoint(x: 0.4, y: -2.95), CGPoint(x: 0.15, y: -3.1), CGPoint(x: -0.05, y: -3.0),
+    ]
+
     public var thickness: Double { unit * 0.42 }
 
-    /// The tail's outline: the spine stroked thick, with a round tip.
+    /// The tail's outline: the spine stroked thick, with a round tip; or,
+    /// tapered, heavy at the base and running out to a point.
     public var silhouette: CGPath {
+        if tail == .tapered { return taperedSilhouette }
         let outline = spine.copy(strokingWithWidth: thickness, lineCap: .round, lineJoin: .round, miterLimit: 1)
         return outline.union(outline)
+    }
+
+    private var taperedSilhouette: CGPath {
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for (part, i) in [0, 3].enumerated() {
+            let p = Array(Self.spinePoints[i...(i + 3)])
+            for step in 0...20 {
+                let t = Double(step) / 20, u = 1 - t
+                let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+                let x = a * p[0].x + b * p[1].x + c * p[2].x + d * p[3].x
+                let y = a * p[0].y + b * p[1].y + c * p[2].y + d * p[3].y
+                let dx = u * u * (p[1].x - p[0].x) + 2 * u * t * (p[2].x - p[1].x) + t * t * (p[3].x - p[2].x)
+                let dy = u * u * (p[1].y - p[0].y) + 2 * u * t * (p[2].y - p[1].y) + t * t * (p[3].y - p[2].y)
+                // The first curve is most of the length.
+                let along = part == 0 ? t * 0.85 : 0.85 + t * 0.15
+                let half = 0.42 * (1 - along) + 0.02, length = hypot(dx, dy)
+                left.append(CGPoint(x: x + dy / length * half, y: y - dx / length * half))
+                right.append(CGPoint(x: x - dy / length * half, y: y + dx / length * half))
+            }
+        }
+        let path = CGMutablePath()
+        path.addLines(between: left + right.reversed(), transform: placement)
+        path.closeSubpath()
+        return path.union(path)
     }
 
     // MARK: - Motion

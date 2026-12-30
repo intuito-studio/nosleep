@@ -18,12 +18,15 @@ public struct PawSwat: Sendable {
     /// view, even at the top of an overshoot.
     public static let overdraw = 0.3
 
+    /// Whose paw it is.
+    public let paws: Mascot.Paws
     /// The hero cat's paw, so it is the same cat.
     public let unit: Double
     /// Turned from straight up towards the pointer, in radians.
     public let angle: Double
 
-    public init(width: Double, height: Double, pointer: CGPoint, strength: Double) {
+    public init(width: Double, height: Double, pointer: CGPoint, strength: Double, paws: Mascot.Paws = .paw) {
+        self.paws = paws
         self.width = width
         self.height = height
         self.strength = min(max(strength, 0), 1)
@@ -41,7 +44,7 @@ public struct PawSwat: Sendable {
         CGAffineTransform(translationX: target.x, y: target.y)
             .rotated(by: angle)
             .scaledBy(x: unit, y: unit)
-            .translatedBy(x: 0, y: Self.toeTop)
+            .translatedBy(x: 0, y: reachTop)
     }
 
     static let toeCentres = [-0.3, -0.1, 0.1, 0.3]
@@ -49,6 +52,16 @@ public struct PawSwat: Sendable {
     static let toeRadius = 0.13
     /// How far above the mitt's centre the middle toes reach.
     static let toeTop = 0.26 + 0.12
+
+    /// How far above the mitt's centre this kind of paw reaches.
+    var reachTop: Double {
+        switch paws {
+        case .paw: Self.toeTop
+        case .claw: 0.54
+        case .hand: 0.6
+        case .mitten: 0.3
+        }
+    }
 
     /// Long enough that its far end stays below the bottom edge at full
     /// reach, and through the overshoot on the way up.
@@ -62,9 +75,30 @@ public struct PawSwat: Sendable {
         let t = transform
         let paw = CGMutablePath()
         paw.addEllipse(in: CGRect(x: -0.46, y: -0.3, width: 0.92, height: 0.6), transform: t)
-        for x in Self.toeCentres {
-            paw.addEllipse(in: CGRect(x: x - Self.toeRadius, y: Self.toeY - 0.12, width: 2 * Self.toeRadius, height: 0.24),
-                           transform: t)
+        // Added one by one: drawn into one path, pieces wound opposite ways
+        // would cut holes in each other.
+        var tips: [CGPath] = []
+        switch paws {
+        case .paw, .claw:
+            for x in Self.toeCentres {
+                paw.addEllipse(in: CGRect(x: x - Self.toeRadius, y: Self.toeY - 0.12, width: 2 * Self.toeRadius, height: 0.24),
+                               transform: t)
+                guard paws == .claw else { continue }
+                let claw = CGMutablePath()
+                claw.addLines(between: [CGPoint(x: x - 0.07, y: -0.33), CGPoint(x: x, y: -reachTop), CGPoint(x: x + 0.07, y: -0.33)], transform: t)
+                claw.closeSubpath()
+                tips.append(claw)
+            }
+        case .hand:
+            for (x, tip) in zip([-0.33, -0.11, 0.11, 0.33], [0.5, 0.6, 0.58, 0.46]) {
+                tips.append(CGPath(roundedRect: CGRect(x: x - 0.095, y: -tip, width: 0.19, height: tip),
+                                   cornerWidth: 0.095, cornerHeight: 0.095, transform: [t]))
+            }
+            let thumb = CGAffineTransform(translationX: 0.46, y: 0).rotated(by: 0.7).concatenating(t)
+            tips.append(CGPath(roundedRect: CGRect(x: -0.1, y: -0.3, width: 0.2, height: 0.5),
+                               cornerWidth: 0.1, cornerHeight: 0.1, transform: [thumb]))
+        case .mitten:
+            break
         }
         let leg = legLength
         paw.move(to: CGPoint(x: -0.37, y: 0), transform: t)
@@ -72,14 +106,14 @@ public struct PawSwat: Sendable {
         paw.addLine(to: CGPoint(x: 0.44, y: leg), transform: t)
         paw.addLine(to: CGPoint(x: -0.44, y: leg), transform: t)
         paw.closeSubpath()
-        return paw.union(paw)
+        return tips.reduce(paw.union(paw)) { $0.union($1) }
     }
 
-    /// The three dark lines between the toes.
+    /// The three dark lines between the toes; fingers and mittens have none.
     public var toeGaps: CGPath {
         let t = transform
         let path = CGMutablePath()
-        for x in [-0.2, 0, 0.2] {
+        for x in [-0.2, 0, 0.2] where paws == .paw || paws == .claw {
             path.move(to: CGPoint(x: x, y: -0.34), transform: t)
             path.addLine(to: CGPoint(x: x, y: -0.18), transform: t)
         }

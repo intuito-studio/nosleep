@@ -30,17 +30,25 @@ struct NoSleepApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let controller = Controller()
     let updater = Updater()
-    let lidEffect = LidEffect()
-    let slapEffect = SlapEffect()
+    let mascots: MascotStore
+    let lidEffect: LidEffect
+    let slapEffect: SlapEffect
     private var statusPanel: StatusPanel?
     private var terminationSignal: DispatchSourceSignal?
     /// Quitting to make way for a newer copy, which takes the session over.
     private var relaunching = false
 
+    override init() {
+        mascots = MascotStore()
+        lidEffect = LidEffect(mascots: mascots)
+        slapEffect = SlapEffect(mascots: mascots)
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         if let directory = ProcessInfo.processInfo.environment["NOSLEEP_SNAPSHOT_DIR"] {
-            Snapshots.render(to: URL(fileURLWithPath: directory))
+            Snapshots.render(to: URL(fileURLWithPath: directory), mascots: mascots)
             exit(0)
         }
         // Alone, like the snapshots: no menu bar item, and it leaves without
@@ -62,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // Alone too: a swat held still at a few moments, written as PNGs.
         if let directory = ProcessInfo.processInfo.environment["NOSLEEP_SWAT_PROBE"] {
-            SlapEffect.probe(to: URL(fileURLWithPath: directory))
+            SlapEffect.probe(to: URL(fileURLWithPath: directory), mascot: mascots.selected)
             return
         }
         #endif
@@ -74,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.terminate(nil)
         }
         updater.start()
-        let statusPanel = StatusPanel(controller: controller, updater: updater, lidEffect: lidEffect)
+        let statusPanel = StatusPanel(controller: controller, mascots: mascots, updater: updater, lidEffect: lidEffect)
         self.statusPanel = statusPanel
         controller.onAwake = { [lidEffect, slapEffect] in
             lidEffect.setAwake($0)

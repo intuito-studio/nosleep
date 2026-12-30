@@ -40,18 +40,22 @@ final class FloodRenderer {
     private struct Uniforms {
         var screen: SIMD4<Float>   // size (pt), pixel scale, flood
         var eyes: SIMD4<Float>     // both eye centres (pt, y down)
+        var near: SIMD4<Float>     // the light at the eyes, linear
+        var far: SIMD4<Float>      // and at the edges
     }
 
     /// One frame of the flood at `flood` (`LidCurves.flood`), for eyes at
-    /// `eyes` on a screen `size` points across at `scale`.
-    func render(flood: Double, eyes: [CGPoint], size: CGSize, scale: CGFloat) {
+    /// `eyes` on a screen `size` points across at `scale`, in `colours`
+    /// (`Mascot.flood`).
+    func render(flood: Double, eyes: [CGPoint], colours: (near: SIMD3<Double>, far: SIMD3<Double>), size: CGSize, scale: CGFloat) {
         guard eyes.count == 2, size.width > 0, size.height > 0 else { return }
         let drawableSize = CGSize(width: size.width * scale, height: size.height * scale)
         if layer.drawableSize != drawableSize { layer.drawableSize = drawableSize }
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
         var uniforms = Uniforms(
             screen: SIMD4(Float(size.width), Float(size.height), Float(scale), Float(flood)),
-            eyes: SIMD4(Float(eyes[0].x), Float(eyes[0].y), Float(eyes[1].x), Float(eyes[1].y))
+            eyes: SIMD4(Float(eyes[0].x), Float(eyes[0].y), Float(eyes[1].x), Float(eyes[1].y)),
+            near: SIMD4(SIMD3<Float>(colours.near), 1), far: SIMD4(SIMD3<Float>(colours.far), 1)
         )
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -66,7 +70,7 @@ final class FloodRenderer {
         commands.commit()
     }
 
-    // LidCurves.floodCover and floodColour, per pixel; the home page's
+    // LidCurves.floodCover and floodColour, per pixel, in the mascot's colours; the home page's
     // frost shader (site/lib/laptop-scene.ts) draws the same. Change all three.
     private static let shaders = """
     #include <metal_stdlib>
@@ -75,6 +79,8 @@ final class FloodRenderer {
     struct Uniforms {
         float4 screen;
         float4 eyes;
+        float4 near;
+        float4 far;
     };
 
     vertex float4 floodVertex(uint id [[vertex_id]]) {
@@ -95,7 +101,7 @@ final class FloodRenderer {
         float d = min(length(p - u.eyes.xy), length(p - u.eyes.zw)) / height;
         float r = mix(0.05, 2.3, flood);
         float cover = 1.0 - smoothstep(r * 0.45, r, d);
-        float3 warm = mix(float3(1.0, 0.46, 0.03), float3(1.0, 0.14, 0.0), smoothstep(0.0, 1.4, d));
+        float3 warm = mix(u.near.rgb, u.far.rgb, smoothstep(0.0, 1.4, d));
         return float4(encode(warm) * cover, cover);
     }
     """
