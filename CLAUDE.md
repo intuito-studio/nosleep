@@ -78,9 +78,11 @@ installs get the new rule through the `.needsAccess` path, which asks for the
 password once more. A rule that fails to parse breaks sudo for the whole Mac,
 which is why it goes through `visudo -c` before it is installed.
 
-**Distribution is unsigned by design.** No Developer ID, so no notarisation.
-Builds are always signed ad hoc. `install.sh` downloads with curl, which sets
-no quarantine flag, so Gatekeeper never stops the app it installs.
+**Distribution has no Developer ID by design.** No notarisation. Builds are
+signed with "NoSleep Signing", a self-made certificate in the login keychain
+(`Scripts/bundle.sh`); without it they fall back to ad hoc, and `release.sh`
+refuses to ship one signed any other way. `install.sh` downloads with curl,
+which sets no quarantine flag, so Gatekeeper never stops the app it installs.
 
 **Corners are concentric.** MenuBarExtra's window has a ~7 pt corner drawn
 by the window server, far too tight around 18 pt tiles, so the app doesn't use
@@ -141,8 +143,9 @@ own-window captures.
 raises the system prompt, and the fold runs unattended with the lid going
 down, so everything checks `CGPreflightScreenCaptureAccess()` first; only the
 Settings toggle's click calls `CGRequestScreenCaptureAccess()`. The grant is
-tied to the code signature, and ad hoc signatures change with every build, so
-each update (and each `make run`) drops it and the fold quietly falls back to
+tied to the designated requirement: the bundle id plus the signing
+certificate, so it survives updates and `make run`. Losing the certificate's
+key, or a build signed ad hoc, drops it, and the fold quietly falls back to
 the cat alone until the user grants it again.
 
 **The fold is Mac Duo's** (MIT): the ported files keep its notice in a header,

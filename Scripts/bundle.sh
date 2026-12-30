@@ -40,10 +40,19 @@ VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
 
-# Ad hoc on purpose, even where a development certificate exists: there is no
-# Developer ID to notarise with, so every copy anyone downloads is ad hoc, and
-# this build should be the same thing they run. Nothing here needs a TCC grant
-# that would want a stable signature.
-codesign --force --sign - "$APP" >&2
+# Signed with "NoSleep Signing", a self-made certificate kept in the login
+# keychain, not a Developer ID: there is nothing to notarise, and curl installs
+# carry no quarantine flag for Gatekeeper to check. What it buys is a stable
+# designated requirement (the bundle id plus this certificate), so Screen
+# Recording, which macOS ties to that requirement, survives every update. Ad hoc
+# ties it to the build's hash and drops it each time.
+# A Mac without the certificate builds ad hoc, which runs but can't be released.
+IDENTITY="${NOSLEEP_SIGN_IDENTITY:-NoSleep Signing}"
+if security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then
+	codesign --force --sign "$IDENTITY" "$APP" >&2
+else
+	echo "warning: no \"$IDENTITY\" certificate in the keychain; signing ad hoc" >&2
+	codesign --force --sign - "$APP" >&2
+fi
 
 echo "$APP"
